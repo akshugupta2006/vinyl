@@ -1,5 +1,5 @@
 /* Vinyl Service Worker */
-const CACHE_VERSION = 'vinyl-v2';
+const CACHE_VERSION = 'vinyl-v3';
 const AUDIO_CACHE = 'vinyl-audio-v1';
 
 const STATIC_PRECACHE = ['/', '/search', '/library', '/manifest.json'];

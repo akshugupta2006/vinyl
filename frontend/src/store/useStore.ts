@@ -110,55 +110,43 @@ export const useStore = create<VinylStore>()(
 
       // ── loadTrack ──────────────────────────────────────────────────────────
       loadTrack: async (track) => {
+        // We set the streamUrl synchronously to the new /play redirect endpoint.
+        // This is CRITICAL for background playback on mobile browsers, as awaiting
+        // an async fetch() breaks the synchronous execution chain of the 'ended' event,
+        // causing the browser to block the subsequent .play() call.
+        const syncUrl = `${API_BASE}/play/${track.id}`;
+        
         set({
           currentTrack: track,
           isLoading: true,
-          streamUrl: null,
-          proxyUrl: null,
+          streamUrl: syncUrl,
+          proxyUrl: `${API_BASE}/proxy/${track.id}`,
           usingProxy: false,
           progress: 0,
           duration: 0,
+          isPlaying: true, // Optimistically set playing
         });
+        
+        get().addToHistory(track);
 
-        try {
-          // 1. Check Offline Cache
-          if (get().isOffline(track.id) && typeof caches !== 'undefined') {
-            try {
-              const cache = await caches.open('vinyl-offline');
-              const cachedRes = await cache.match(`/offline/${track.id}`);
-              if (cachedRes) {
-                const blob = await cachedRes.blob();
-                const blobUrl = URL.createObjectURL(blob);
-                set({
-                  streamUrl: blobUrl,
-                  proxyUrl: blobUrl,
-                  isPlaying: true,
-                  isLoading: false,
-                });
-                get().addToHistory(track);
-                return;
-              }
-            } catch (e) {
-              console.error('[Vinyl] Failed to load from offline cache:', e);
+        // We can still try to check for offline blob asynchronously. 
+        // If it exists, it will quickly swap out the src.
+        if (get().isOffline(track.id) && typeof caches !== 'undefined') {
+          try {
+            const cache = await caches.open('vinyl-offline');
+            const cachedRes = await cache.match(`/offline/${track.id}`);
+            if (cachedRes) {
+              const blob = await cachedRes.blob();
+              const blobUrl = URL.createObjectURL(blob);
+              set({
+                streamUrl: blobUrl,
+                proxyUrl: blobUrl,
+                isLoading: false,
+              });
             }
+          } catch (e) {
+            console.error('[Vinyl] Failed to load from offline cache:', e);
           }
-
-          // 2. Network Fetch
-          const res = await fetch(`${API_BASE}/stream/${track.id}`);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-
-          set({
-            streamUrl: data.stream_url ?? null,
-            proxyUrl: data.proxy_url ?? null,
-            isPlaying: true,
-            isLoading: false,
-          });
-
-          get().addToHistory(track);
-        } catch (err) {
-          console.error('[Vinyl] Failed to resolve stream:', err);
-          set({ isLoading: false, isPlaying: false });
         }
       },
 

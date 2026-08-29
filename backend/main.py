@@ -21,7 +21,8 @@ from typing import Any, Optional
 import httpx
 import pyDes
 from cachetools import TTLCache
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -448,15 +449,38 @@ async def stream_info(song_id: str, request: Request):
 
     try:
         cdn_url = decrypt_url(encrypted_url)
-    except ValueError as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to decrypt URL: {exc}")
 
-    base_url = str(request.base_url).rstrip("/")
+    # Generate full proxy URL
+    scheme = request.url.scheme
+    if "up.railway.app" in request.url.hostname or "onrender.com" in request.url.hostname:
+        scheme = "https"
+    proxy_url = f"{scheme}://{request.url.netloc}/proxy/{song_id}"
+
     return {
-        **parse_track(song),
         "stream_url": cdn_url,
-        "proxy_url": f"{base_url}/proxy/{song_id}",
+        "proxy_url": proxy_url
     }
+
+@app.get("/play/{song_id}")
+async def play_redirect(song_id: str, request: Request):
+    """
+    Direct HTTP 302 redirect to the CDN URL.
+    This allows the frontend to set audio.src synchronously, which fixes
+    mobile browser restrictions for background auto-playing the next track.
+    """
+    try:
+        data = await _api_get({"__call": "song.getDetails", "pids": song_id})
+        song = _extract_song(data, song_id)
+        if not song:
+            raise HTTPException(status_code=404, detail="Not found")
+            
+        encrypted_url = _safe_str(_safe_dict(song.get("more_info")).get("encrypted_media_url"))
+        cdn_url = decrypt_url(encrypted_url)
+        return RedirectResponse(url=cdn_url)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error resolving stream: {exc}")
 
 
 @app.get("/proxy/{song_id}")
