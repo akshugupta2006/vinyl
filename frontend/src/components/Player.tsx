@@ -187,6 +187,30 @@ export default function Player() {
     return () => clearInterval(interval);
   }, [sleepTimerTime, setIsPlaying]);
 
+  // ── Media Session API (OS Notification Controls) ─────────────────────────
+  useEffect(() => {
+    if (!currentTrack || !('mediaSession' in navigator)) return;
+
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: currentTrack.title,
+      artist: currentTrack.artist_str || currentTrack.artists?.join(', '),
+      album: currentTrack.album || '',
+      artwork: [
+        { src: currentTrack.image, sizes: '500x500', type: 'image/jpeg' },
+      ],
+    });
+
+    navigator.mediaSession.setActionHandler('play', () => setIsPlaying(true));
+    navigator.mediaSession.setActionHandler('pause', () => setIsPlaying(false));
+    navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
+    navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
+    
+    // Cleanup is not strictly necessary for metadata, but good practice
+    return () => {
+      navigator.mediaSession.metadata = null;
+    };
+  }, [currentTrack, playNext, playPrev, setIsPlaying]);
+
   // ── Smart Autoplay: fetch radio recommendations when on the final song ──────
   useEffect(() => {
     if (!currentTrack || !autoplay) return;
@@ -688,10 +712,10 @@ export default function Player() {
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="fixed left-0 right-0 z-40 px-2"
-            style={{ bottom: 'calc(64px + env(safe-area-inset-bottom))' }}
+            className="fixed left-0 right-0 z-[45] px-2 pointer-events-none"
+            style={{ bottom: 'calc(64px + env(safe-area-inset-bottom) + 8px)' }}
           >
-            <div className="glass-heavy border border-white/5 rounded-2xl shadow-glass overflow-hidden mb-2">
+            <div className="glass-heavy border border-white/5 rounded-2xl shadow-glass overflow-hidden pointer-events-auto">
               {/* Thin progress line */}
               <div className="h-0.5 bg-white/5">
                 <motion.div
